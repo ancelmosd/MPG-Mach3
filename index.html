@@ -5,9 +5,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Mach3">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon-192.png">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Mach3 Remoto</title>
 <style>
 :root{--bg:#000;--fg:#ffd400;--panel:#111;--btn:#161616;--line:#444;--drobg:#0b0f0e;--drofg:#e8fbff;--arrow:#e80;--rim:#3a3020;--mach:#ffb050}
@@ -185,14 +185,18 @@ let L=[],fname='',cur=0,NL=15;
 const STEPS=[0.001,0.01,0.1,1,5,10];let step=0.1,cont=false,axis='X';
 const $=id=>document.getElementById(id);
 // ---- máquinas salvas ----
-let machines=[{name:'Este PC',url:location.origin}],api=location.origin;
+// servido pelo server.py (rede local) ou hospedado fora (ex.: GitHub Pages)
+const LOCAL=/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.local$|^[^.]+$/.test(location.hostname);
+let machines=LOCAL?[{name:'Este PC',url:location.origin}]:[],api=LOCAL?location.origin:'';
 try{const m=JSON.parse(localStorage.getItem('maquinas'));if(Array.isArray(m)&&m.length){
- machines=m.filter(x=>x.url!==location.origin);
- machines.unshift(m.find(x=>x.url===location.origin)||{name:'Este PC',url:location.origin})}
+ machines=m;
+ if(LOCAL){machines=m.filter(x=>x.url!==location.origin);
+  machines.unshift(m.find(x=>x.url===location.origin)||{name:'Este PC',url:location.origin})}
+ else api=m[0].url}
  const sel=localStorage.getItem('maquina');if(machines.some(x=>x.url===sel))api=sel}catch(e){}
-const machine=()=>machines.find(x=>x.url===api);
+const machine=()=>machines.find(x=>x.url===api)||{name:'Nenhuma máquina'};
 // o tempo limite evita que um comando atrasado chegue muito depois do toque
-const send=o=>fetch(api+'/',{method:'POST',body:JSON.stringify(o),signal:AbortSignal.timeout(o.t=='load'?15000:3000)}).catch(()=>{});
+const send=o=>api&&fetch(api+'/',{method:'POST',body:JSON.stringify(o),signal:AbortSignal.timeout(o.t=='load'?15000:3000)}).catch(()=>{});
 const b=n=>send({t:'btn',n});const zero=a=>send({t:'zero',axes:a});
 
 function fit(){if(document.activeElement?.tagName=='INPUT')return; // teclado aberto
@@ -301,7 +305,7 @@ function updMq(){for(const k in S.mq){const e=$('m_'+k);if(e)e.textContent=S.mq[
 function upd(){if(!S)return;const on=S.msync?S.mach:mc,d=(!S.msync&&mc)?S.mdro:S.dro;for(const a in d){const v=d[a];$('d'+a).textContent=(v<0?'-':'+')+Math.abs(v).toFixed(4)}
  $('dros').classList.toggle('mcol',on);$('bm').className='ind'+(on?' act':'');$('bs').className='ind'+(S.soft?' act':'')}
 
-async function getCode(){const from=api;try{const c=await (await fetch(from+'/code',{signal:AbortSignal.timeout(8000)})).json();if(from!==api)return;L=c.lines;fname=c.name;
+async function getCode(){const from=api;if(!from)return;try{const c=await (await fetch(from+'/code',{signal:AbortSignal.timeout(8000)})).json();if(from!==api)return;L=c.lines;fname=c.name;
  $('fl').innerHTML=c.files.map(f=>`<option ${f==fname?'selected':''}>${f}</option>`).join('')||'<option>(pasta vazia)</option>';showCode();fit()}catch(e){}}
 async function loadSel(){await send({t:'load',name:$('fl').value});setTimeout(getCode,300)}
 function showCode(){if(!L.length){$('code').innerHTML='<div>&nbsp;</div>';$('ln').textContent='nenhum arquivo';r3();return}
@@ -309,7 +313,9 @@ function showCode(){if(!L.length){$('code').innerHTML='<div>&nbsp;</div>';$('ln'
  for(let j=0;j<NL;j++){const k=a+j;
   o+=k<0||k>=L.length?'<div><span></span>&nbsp;</div>':`<div class="${k==i&&cur>0?'cur':''}"><span>${k+1}</span>${L[k].replace(/</g,'&lt;')||'&nbsp;'}</div>`}
  $('ln').textContent=`${fname} — linha ${cur} de ${L.length}`;$('code').innerHTML=o;r3()}
-async function poll(){const from=api;try{const s=await (await fetch(from+'/state',{signal:AbortSignal.timeout(3000)})).json();
+async function poll(){const from=api;
+ if(!from){$('st').textContent='Cadastre uma máquina na engrenagem';setTimeout(poll,500);return}
+ try{const s=await (await fetch(from+'/state',{signal:AbortSignal.timeout(3000)})).json();
  if(from!==api){setTimeout(poll,50);return}
  if(s.line!==cur||s.file!==fname){const nf=s.file!==fname;cur=s.line;if(nf)getCode();else showCode()}
  S=s;upd();updMq()
@@ -330,7 +336,8 @@ function chipsVib(){$('vibs').innerHTML='';
  if(!navigator.vibrate){$('vibs').textContent='Este aparelho não permite vibração pelo navegador';return}
  [['Desligada',0],['Fraca',15],['Forte',35]].forEach(([l,v])=>{const x=document.createElement('button');x.textContent=l;
   x.className=v==vib?'on':'';x.onclick=()=>{vib=v;try{localStorage.setItem('vibra',v)}catch(e){}chipsVib();buzz()};$('vibs').append(x)})}
-function cfgInfo(){const u=new URL(api);$('addr').textContent=api;
+function cfgInfo(){if(!api){$('addr').textContent='—';$('cinfo').textContent='Cadastre o IP do PC acima.';$('clink').classList.add('hide');return}
+ const u=new URL(api);$('addr').textContent=api;
  $('cinfo').textContent=`${$('st').textContent}. ${u.protocol=='https:'?'Conexão segura (HTTPS).':'Conexão sem HTTPS.'}`;
  $('clink').href=`http://${u.hostname}:8080/cert`;
  $('clink').classList.toggle('hide',!(u.protocol=='https:'&&$('st').textContent.includes('sem conexão')))}
@@ -338,8 +345,8 @@ function saveMachines(){try{localStorage.setItem('maquinas',JSON.stringify(machi
 function listMachines(){$('mlist').innerHTML='';machines.forEach(m=>{const row=document.createElement('div');row.className='mrow';
  const x=document.createElement('button');x.textContent=m.name;const sm=document.createElement('small');sm.textContent=new URL(m.url).host;x.append(sm);
  x.className=m.url===api?'on':'';x.onclick=()=>connect(m.url);row.append(x);
- if(m.url!==location.origin){const d=document.createElement('button');d.textContent='✕';d.className='del';d.setAttribute('aria-label','Remover '+m.name);
-  d.onclick=()=>{if(!confirm('Remover '+m.name+'?'))return;machines=machines.filter(y=>y!==m);if(api===m.url)connect(location.origin);else{saveMachines();listMachines()}};row.append(d)}
+ if(!LOCAL||m.url!==location.origin){const d=document.createElement('button');d.textContent='✕';d.className='del';d.setAttribute('aria-label','Remover '+m.name);
+  d.onclick=()=>{if(!confirm('Remover '+m.name+'?'))return;machines=machines.filter(y=>y!==m);if(api===m.url)connect(machines[0]?.url||'');else{saveMachines();listMachines()}};row.append(d)}
  $('mlist').append(row)})}
 function connect(url){
  if(url!==api){stopAll();api=url;S=null;cur=0;fname='';L=[];showCode();$('fl').innerHTML='';
@@ -450,6 +457,7 @@ function buzz(){if(vib&&navigator.vibrate)navigator.vibrate(vib)}
 // um ouvinte só, vale também para os botões criados depois
 document.addEventListener('pointerdown',e=>{if(e.target.closest('button:not(:disabled),.dro b,.mr b.ed,select'))buzz()},true);
 // ---- PWA ----
+if(!api)setTimeout(openCfg,300);
 // para o jog contínuo se o app sair da tela (ligação, notificação, troca de app)
 const stopAll=()=>{stops.forEach(f=>f());last=null;enviados=Math.round(rot/PULSO)};
 addEventListener('blur',stopAll);
@@ -458,7 +466,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll();e
 let lock=null;
 async function awake(){try{if(navigator.wakeLock&&(!lock||lock.released))lock=await navigator.wakeLock.request('screen')}catch(e){}}
 addEventListener('pointerdown',awake);awake();
-if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(e=>console.warn(e));
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.warn(e));
 let ask=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('inst').classList.remove('hide');fit()});
 $('inst').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('inst').classList.add('hide');fit()};

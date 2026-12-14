@@ -13,6 +13,8 @@ except ImportError:
     pythoncom = None
 
 PORT = 8080         # http: download do certificado (e uso sem instalar)
+# Se o app for aberto de um site (ex.: GitHub Pages), coloque o endereço aqui, sem a pasta:
+ORIGENS_EXTRAS = []  # ex.: ["https://seuusuario.github.io"]
 HTTPS_PORT = 8443   # https: necessário para instalar como app
 BASE = os.path.dirname(os.path.abspath(__file__))
 STATIC = {  # somente estes arquivos são servidos (ca.key nunca sai do PC)
@@ -161,6 +163,7 @@ def command(c):
 
 def origin_ok(origin, host):
     """Aceita a própria página e apps abertos de outro PC da rede local (várias máquinas)."""
+    if origin in ORIGENS_EXTRAS: return True
     u = urlsplit(origin)
     if u.netloc == host: return True
     try: ip = ipaddress.ip_address(u.hostname or "")
@@ -179,6 +182,15 @@ class H(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
         self.end_headers(); self.wfile.write(body)
+    def do_OPTIONS(self):  # consulta que o navegador faz antes de um site acessar a rede local
+        origin = self.headers.get("Origin", "")
+        ok = origin_ok(origin, self.headers.get("Host", ""))
+        self.send_response(204 if ok else 403)
+        if ok:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Private-Network", "true")
+        self.end_headers()
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/state":

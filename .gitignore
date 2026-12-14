@@ -1,0 +1,6 @@
+ca.key
+ca.crt
+server.key
+server.crt
+gcode/
+__pycache__/
